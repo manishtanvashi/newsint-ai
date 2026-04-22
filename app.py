@@ -757,21 +757,19 @@ if analyze and query:
             
             # Generate brief answer
             answer  = generate_multi_agent_answer(query, docs)
-            # Extract answer string from dict if needed
-            if isinstance(answer, dict):
-                answer_text = answer.get("hook", answer.get("answer", answer.get("message", str(answer))))
-            else:
-                answer_text = answer
-            # Format bullets to ensure proper vertical arrangement
-            formatted_answer = format_bullets(answer_text)
-            st.session_state.history.append((query, formatted_answer, docs))
+            # Store full answer dict in history to preserve suggested_topics
+            st.session_state.history.append((query, answer, docs))
             st.session_state.query_count += 1
     else:
         # No good match in database - use general LLM
         with st.spinner("🛰️  Generating answer…"):
             answer = generate_general_answer(query)
-            formatted_answer = format_bullets(answer)
-            st.session_state.history.append((query, formatted_answer, []))
+            # Store as dict for consistency
+            answer_dict = {
+                "answer": answer,
+                "suggested_topics": []
+            }
+            st.session_state.history.append((query, answer_dict, []))
             st.session_state.query_count += 1
 
 # ─────────────────────────────────────────
@@ -814,7 +812,8 @@ else:
         # ---------- Render exactly ONE main state ----------
         if has_answer:
             # Main answer card only
-            st.markdown(answer_text, unsafe_allow_html=True)
+            formatted_answer = format_bullets(answer_text)
+            st.markdown(formatted_answer, unsafe_allow_html=True)
 
             # Optional: related topics under the answer, but not as an error state
             if has_suggestions:
