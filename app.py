@@ -835,13 +835,17 @@ else:
                     </div>
                     """, unsafe_allow_html=True)
         else:
-            # Show not suitable message with suggested topics
-            suggested_topics = ans.get("suggested_topics", [])
+            # 🔥 SAFE handling (IMPORTANT)
+            if isinstance(ans, dict):
+                suggested_topics = ans.get("suggested_topics", [])
+            else:
+                suggested_topics = []
+
             st.markdown("""
             <div style="text-align: center; padding: 2rem;">
                 <div style="font-size: 3rem; margin-bottom: 1rem;">🔍</div>
             """, unsafe_allow_html=True)
-            
+
             if suggested_topics:
                 for topic in suggested_topics:
                     st.markdown(f"""
@@ -856,4 +860,4 @@ else:
                 </div>
                 """, unsafe_allow_html=True)
 
-        st.markdown("</div></div>", unsafe_allow_html=True)
+            st.markdown("</div></div>", unsafe_allow_html=True)
