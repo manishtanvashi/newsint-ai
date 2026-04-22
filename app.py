@@ -6,6 +6,19 @@ from src.generation.multi_agent import generate_multi_agent_answer, generate_new
 from src.validation.query_validator import validate_query
 from src.validation.query_rewriter import rewrite_query
 
+
+def normalize_response(ans):
+    """Normalize response to always have the same shape"""
+    if isinstance(ans, dict):
+        return {
+            "answer": str(ans.get("answer", ans.get("hook", ""))).strip(),
+            "suggested_topics": ans.get("suggested_topics", []) or []
+        }
+    return {
+        "answer": str(ans).strip() if ans else "",
+        "suggested_topics": []
+    }
+
 # ─────────────────────────────────────────
 #  PAGE CONFIG  — must be the FIRST st call
 # ─────────────────────────────────────────
@@ -775,7 +788,21 @@ if not st.session_state.history:
     """, unsafe_allow_html=True)
 else:
     for idx, (q, ans, docs) in enumerate(reversed(st.session_state.history)):
-        
+        # Normalize response
+        normalized = normalize_response(ans)
+        answer_text = normalized["answer"]
+        suggested_topics = normalized["suggested_topics"]
+
+        # Treat placeholder / failure strings as no-answer
+        bad_markers = [
+            "your query is not suitable",
+            "data not found",
+            "no relevant data",
+            "no relevant news found",
+        ]
+        has_answer = bool(answer_text) and not any(m in answer_text.lower() for m in bad_markers)
+        has_suggestions = bool(suggested_topics)
+
         # ── Result card ──
         st.markdown(f"""
         <div class="result-card">
@@ -784,28 +811,17 @@ else:
             <div class="answer-body">
         """, unsafe_allow_html=True)
 
-        # Handle both dict answers (old format) and string answers (new format)
-        if isinstance(ans, dict):
-            # Old format with hook and topic
-            is_relevant = ans.get("is_relevant", True)
-            hook = ans.get("hook", "")
-            topic = ans.get("topic", "")
-            
-            if is_relevant:
-                # Show the hook answer
-                st.markdown(f"<div class='hook-answer'>{hook}</div>", unsafe_allow_html=True)
-                
-                # Show the "Here's what's unfolding" button if docs exist
-                if docs:
-                    button_key = f"unfold_button_{idx}_{q}"
-                    if st.button(f"Here's what's unfolding → {topic}", key=button_key, use_container_width=True):
-                        with st.spinner("Loading full story..."):
-                            news_stories = generate_news_stories(docs)
-                            st.markdown(news_stories)
-        else:
-            # New format - string answer directly
-            st.markdown(f"<div class='hook-answer'>{ans}</div>", unsafe_allow_html=True)
-            
+        # ---------- Render exactly ONE main state ----------
+        if has_answer:
+            # Main answer card only
+            st.markdown(answer_text, unsafe_allow_html=True)
+
+            # Optional: related topics under the answer, but not as an error state
+            if has_suggestions:
+                st.markdown("### Related topics")
+                for topic in suggested_topics[:3]:
+                    st.markdown(f"- {topic}")
+
             # Show the "Here's what's unfolding" button if docs exist
             if docs:
                 button_key = f"unfold_button_{idx}_{q}"
@@ -813,7 +829,51 @@ else:
                     with st.spinner("Loading full story..."):
                         news_stories = generate_news_stories(docs)
                         st.markdown(news_stories)
-        
+
+        elif has_suggestions:
+            # Suggestions-only state
+            st.markdown("""
+            <div style="text-align:center; padding: 2rem 0 1rem 0;">
+                <div style="font-size: 3rem; margin-bottom: 0.5rem;">🔍</div>
+                <div style="font-family: 'Orbitron', monospace; font-size: 1.2rem; color: #ff6b6b; margin-bottom: 1rem;">
+                    No exact match found
+                </div>
+                <div style="font-family: 'Orbitron', monospace; font-size: 1rem; color: #7fcfff; margin-bottom: 1.5rem;">
+                    Try one of these related topics
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            for topic in suggested_topics[:3]:
+                st.markdown(f"""
+                <div style="
+                    font-family: 'Orbitron', monospace;
+                    font-size: 1.15rem;
+                    color: #00b4ff;
+                    margin-bottom: 0.9rem;
+                    padding: 0.9rem 1rem;
+                    border: 1px solid rgba(0,180,255,0.35);
+                    border-radius: 10px;
+                    background: rgba(0, 25, 60, 0.55);
+                ">
+                    {topic}
+                </div>
+                """, unsafe_allow_html=True)
+
+        else:
+            # True empty state only
+            st.markdown("""
+            <div style="text-align:center; padding: 2rem 0 1rem 0;">
+                <div style="font-size: 3rem; margin-bottom: 0.5rem;">🔍</div>
+                <div style="font-family: 'Orbitron', monospace; font-size: 1.2rem; color: #ff6b6b; margin-bottom: 1rem;">
+                    No relevant news found
+                </div>
+                <div style="font-family: 'Orbitron', monospace; font-size: 1rem; color: #7fcfff;">
+                    Try topics like AI policy, healthcare AI, startups, or regulation
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
         # Show sources as clickable links if docs exist
         if docs:
             with st.expander("📡  SOURCE DOCUMENTS"):
@@ -821,12 +881,12 @@ else:
                     title  = doc.metadata.get("title", "Untitled Document")
                     source = doc.metadata.get("source", "")
                     url    = doc.metadata.get("url", "")
-                    
+
                     if url:
                         title_html = f'<a href="{url}" target="_blank" class="source-title-link">{title}</a>'
                     else:
                         title_html = f'<span class="source-title">{title}</span>'
-                    
+
                     st.markdown(f"""
                     <div class="source-item">
                         <div class="source-num">SOURCE // {i:02d}</div>
@@ -834,30 +894,5 @@ else:
                         <div class="source-url">📍 {source}</div>
                     </div>
                     """, unsafe_allow_html=True)
-        else:
-            # 🔥 SAFE handling (IMPORTANT)
-            if isinstance(ans, dict):
-                suggested_topics = ans.get("suggested_topics", [])
-            else:
-                suggested_topics = []
 
-            st.markdown("""
-            <div style="text-align: center; padding: 2rem;">
-                <div style="font-size: 3rem; margin-bottom: 1rem;">🔍</div>
-            """, unsafe_allow_html=True)
-
-            if suggested_topics:
-                for topic in suggested_topics:
-                    st.markdown(f"""
-                    <div style="font-family: 'Orbitron', monospace; font-size: 1.3rem; color: #00b4ff; margin-bottom: 1rem; text-shadow: 0 0 20px rgba(0,180,255,0.5);">
-                        {topic}
-                    </div>
-                    """, unsafe_allow_html=True)
-            else:
-                st.markdown("""
-                <div style="font-family: 'Orbitron', monospace; font-size: 1.2rem; color: #ff6b6b; margin-bottom: 1rem;">
-                    YOUR QUERY IS NOT SUITABLE
-                </div>
-                """, unsafe_allow_html=True)
-
-            st.markdown("</div></div>", unsafe_allow_html=True)
+        st.markdown("</div></div>", unsafe_allow_html=True)
