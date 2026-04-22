@@ -754,9 +754,27 @@ if analyze and query:
             
             # Rerank
             docs = rerank(rewritten_query, docs, top_k=3)
-            
+
+            # Check if match is weak
+            weak = is_weak_match(rewritten_query, docs)
+
             # Generate brief answer
             answer  = generate_multi_agent_answer(query, docs)
+
+            # Generate suggestions if weak match
+            suggested_topics = []
+            if weak:
+                suggested_topics = get_suggestions(docs)
+
+            # Add suggested_topics to answer dict
+            if isinstance(answer, dict):
+                answer["suggested_topics"] = suggested_topics
+            else:
+                answer = {
+                    "answer": answer,
+                    "suggested_topics": suggested_topics
+                }
+
             # Store full answer dict in history to preserve suggested_topics
             st.session_state.history.append((query, answer, docs))
             st.session_state.query_count += 1
@@ -764,12 +782,16 @@ if analyze and query:
         # No good match in database - use general LLM
         with st.spinner("🛰️  Generating answer…"):
             answer = generate_general_answer(query)
+
+            # Generate suggestions from initial docs
+            suggested_topics = get_suggestions(initial_docs) if initial_docs else []
+
             # Store as dict for consistency
             answer_dict = {
                 "answer": answer,
-                "suggested_topics": []
+                "suggested_topics": suggested_topics
             }
-            st.session_state.history.append((query, answer_dict, []))
+            st.session_state.history.append((query, answer_dict, initial_docs))
             st.session_state.query_count += 1
 
 # ─────────────────────────────────────────
